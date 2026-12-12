@@ -1,0 +1,44 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: viralens
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./scripts/init-env.sh first}
+      POSTGRES_DB: viralens
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U viralens -d viralens"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    # Bound to loopback only, so you can run `npm test` in api/ against it. Not reachable from other machines.
+    ports:
+      - "127.0.0.1:5433:5432"
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgres://viralens:${POSTGRES_PASSWORD}@db:5432/viralens
+      JWT_SECRET: ${JWT_SECRET:?run ./scripts/init-env.sh first}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      MODEL_CACHE_DIR: /models
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./web
+      args:
+        API_URL: http://api:4000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
